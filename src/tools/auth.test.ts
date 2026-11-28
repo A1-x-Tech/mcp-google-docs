@@ -89,13 +89,13 @@ test("built-in client: set, and its login requests documents + drive.file, never
   assert.equal(AUTH_OPTIONS.defaultClient, A1_DEFAULT_CLIENT);
   assert.deepEqual(AUTH_OPTIONS.defaultClientScopes, DEFAULT_CLIENT_SCOPES);
   assert.deepEqual(DEFAULT_CLIENT_SCOPES, [DOCS, DRIVE_FILE]);
-  const builtIn = requestedScopes(AUTH_OPTIONS, "default");
+  const builtIn = requestedScopes(AUTH_OPTIONS, A1_DEFAULT_CLIENT);
   assert.ok(builtIn.includes(DOCS) && builtIn.includes(DRIVE_FILE));
   assert.ok(!builtIn.includes(DRIVE), "drive is restricted — the built-in client must never request it");
   // Own clients (env / set_client) keep full drive for documents created elsewhere.
-  for (const source of ["env", "file", undefined] as const) {
-    const own = requestedScopes(AUTH_OPTIONS, source);
-    assert.ok(own.includes(DOCS) && own.includes(DRIVE), `${source} client must request drive`);
+  for (const client of [{ clientId: "own-client.apps.googleusercontent.com" }, undefined]) {
+    const own = requestedScopes(AUTH_OPTIONS, client);
+    assert.ok(own.includes(DOCS) && own.includes(DRIVE), `${client?.clientId} must request drive`);
     assert.ok(!own.includes(DRIVE_FILE));
   }
 });
