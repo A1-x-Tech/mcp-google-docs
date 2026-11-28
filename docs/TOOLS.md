@@ -83,9 +83,17 @@ take indexes from a fresh `read_document_text` call, or edit from the end backwa
 - **OAuth:** access tokens are minted from the refresh token automatically, cached until ~60s
   before expiry, and re-minted once on a 401.
 - **Scopes:** Docs operations need `https://www.googleapis.com/auth/documents`. Export,
-  Markdown import and comments ride on Drive endpoints and need `https://www.googleapis.com/auth/drive`
-  (or `drive.file` for documents created by the same OAuth client). Read-only alternatives
-  (`documents.readonly`, `drive.readonly`) work for the read tools only.
+  Markdown import and comments ride on Drive endpoints. What an in-chat login requests
+  depends on the OAuth client:
+
+  | Login | Scopes | Drive tools (`export_document`, `import_markdown`, `list_comments`, `manage_comment`) |
+  |---|---|---|
+  | Built-in A1 client (no own client configured) | `documents`, `drive.file` | Only documents this server created (`create_document` with `markdown`); other documents fail with a 404/403 plus a hint to connect your own client |
+  | Own client (`GOOGLE_DOCS_CLIENT_ID` or `set_client`) | `documents`, `drive` | Any document the account can open |
+
+  Docs API tools work on any document with either login. For env tokens the server uses
+  whatever scopes the token carries. Read-only alternatives (`documents.readonly`,
+  `drive.readonly`) work for the read tools only.
 - **Two hosts, one client:** all wire traffic goes through `src/client.ts` — Docs API on
   `docs.googleapis.com`, Drive dependency on `www.googleapis.com`; tools never see tokens.
 

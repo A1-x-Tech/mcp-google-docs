@@ -37,6 +37,8 @@ Nothing in Google Docs. With `output_path` a **new file is created on the local 
 
 Drive caps exports at 10 MB. Comments and unresolved suggestions are not part of any export. Binary formats without `output_path` are refused, as are relative `output_path` values and paths pointing at an existing file when `overwrite` is not `true`.
 
+With the built-in Google sign-in (`drive.file` scope) the export works only on documents this server created (`create_document` with `markdown`); on other documents Drive answers 404/403 and the error says to connect your own OAuth client (`setup_instructions` → `set_client` → `start_login`). Docs API tools such as `read_document_text` keep working on any document.
+
 Access also depends on token permissions, quotas, and upstream API limits.
 
 ## Related MCP tools

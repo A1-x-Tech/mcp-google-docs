@@ -37,6 +37,8 @@ create adds a document-level comment; reply/resolve/reopen append to the thread 
 
 New comments cannot be anchored to a live text range — the Drive anchor format for Docs is not public; quoted_text is a citation, not an anchor. delete is final; prefer resolve. Requires a Drive scope on the token.
 
+With the built-in Google sign-in (`drive.file` scope) comments are reachable only on documents this server created (`create_document` with `markdown`); on other documents Drive answers 404/403 and the error says to connect your own OAuth client (`setup_instructions` → `set_client` → `start_login`).
+
 Access also depends on token permissions, quotas, and upstream API limits.
 
 ## Related MCP tools

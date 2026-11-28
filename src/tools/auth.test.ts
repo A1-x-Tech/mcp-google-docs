@@ -4,8 +4,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  A1_DEFAULT_CLIENT,
+  clearCredentials,
+  requestedScopes,
+  TokenProvider,
+  writeCredentials,
+} from "@a1-x-tech/mcp-google-auth";
+import { DriveFileScopeError, GoogleDocsClient } from "../client.js";
+import {
   AUTH_OPTIONS,
   authUnconfiguredPrefix,
+  DEFAULT_CLIENT_SCOPES,
   hasAuthToken,
   LOGIN_SCOPES,
   registerAuthTools,
@@ -70,6 +79,58 @@ test("options pin this server's wiring: env prefix, server name and documented s
     "https://www.googleapis.com/auth/documents",
     "https://www.googleapis.com/auth/drive",
   ]);
+});
+
+const DOCS = "https://www.googleapis.com/auth/documents";
+const DRIVE = "https://www.googleapis.com/auth/drive";
+const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
+
+test("built-in client: set, and its login requests documents + drive.file, never full drive", () => {
+  assert.equal(AUTH_OPTIONS.defaultClient, A1_DEFAULT_CLIENT);
+  assert.deepEqual(AUTH_OPTIONS.defaultClientScopes, DEFAULT_CLIENT_SCOPES);
+  assert.deepEqual(DEFAULT_CLIENT_SCOPES, [DOCS, DRIVE_FILE]);
+  const builtIn = requestedScopes(AUTH_OPTIONS, "default");
+  assert.ok(builtIn.includes(DOCS) && builtIn.includes(DRIVE_FILE));
+  assert.ok(!builtIn.includes(DRIVE), "drive is restricted — the built-in client must never request it");
+  // Own clients (env / set_client) keep full drive for documents created elsewhere.
+  for (const source of ["env", "file", undefined] as const) {
+    const own = requestedScopes(AUTH_OPTIONS, source);
+    assert.ok(own.includes(DOCS) && own.includes(DRIVE), `${source} client must request drive`);
+    assert.ok(!own.includes(DRIVE_FILE));
+  }
+});
+
+test("the real provider drives the hint: stored drive.file login yes, stored full-drive login no", async () => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: { code: 404, message: "File not found: d1." } }), {
+      status: 404,
+    })) as typeof fetch;
+  const client = new GoogleDocsClient(
+    { apiBase: "https://docs.googleapis.com", driveApiBase: "https://www.googleapis.com", maxRetries: 0, retryBaseMs: 0 },
+    new TokenProvider(AUTH_OPTIONS),
+  );
+  const store = (granted: string[]) =>
+    writeCredentials("docs", {
+      access_token: "STORED",
+      expires_at: Date.now() + 3_600_000,
+      obtained_at: Date.now(),
+      granted_scopes: granted,
+    });
+  try {
+    store(["openid", DOCS, DRIVE_FILE]);
+    await assert.rejects(
+      () => client.listComments({ documentId: "d1" }),
+      (err: unknown) => err instanceof DriveFileScopeError && /set_client/.test(err.message),
+    );
+    store(["openid", DOCS, DRIVE]);
+    await assert.rejects(
+      () => client.listComments({ documentId: "d1" }),
+      (err: unknown) => err instanceof Error && !(err instanceof DriveFileScopeError) && /^HTTP 404/.test(err.message),
+    );
+  } finally {
+    clearCredentials("docs");
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("registers exactly the six contract tools and returns the shared TokenProvider", () => {
