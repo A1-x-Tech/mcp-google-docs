@@ -58,9 +58,15 @@ export class DriveFileScopeError extends GoogleDocsError {
 function isDriveFileAccessDenied(err: GoogleDocsError): boolean {
   if (err.status === 404) return true;
   if (err.status !== 403) return false;
-  const errors = (err.body as { error?: { errors?: { reason?: unknown }[] } } | undefined)?.error?.errors;
-  const reasons = Array.isArray(errors) ? errors.map((e) => String(e?.reason ?? "")) : [];
-  return !reasons.some((reason) => /limit|quota/i.test(reason));
+  const body = err.body;
+  const envelope = typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  const errors =
+    typeof envelope === "object" && envelope !== null && "errors" in envelope ? envelope.errors : undefined;
+  if (!Array.isArray(errors)) return true;
+  return !errors.some(
+    (e: unknown) =>
+      typeof e === "object" && e !== null && "reason" in e && /limit|quota/i.test(String(e.reason)),
+  );
 }
 
 type SendOptions = {

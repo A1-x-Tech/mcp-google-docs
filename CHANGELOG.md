@@ -5,17 +5,6 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
-
-### Changed
-
-- `export_document` is no longer annotated read-only (`readOnlyHint` is now
-  `false`): with `output_path` it creates a file on the local machine, and the
-  read-only hint must hold for every mode of a tool. The path must be absolute,
-  and an existing file is refused with a clear error unless the new
-  `overwrite=true` argument is passed (previously the file was silently
-  replaced). Google Docs data is still never modified.
-
 ## [Unreleased]
 
 ### Added
