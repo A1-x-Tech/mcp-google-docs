@@ -91,6 +91,12 @@ npm run smoke      # live check: read-only by default; GOOGLE_DOCS_SMOKE_LIVE_WR
 - **Drive stays an internal dependency.** Export, Markdown and comments call Drive
   endpoints from typed client methods only. `raw_request` is pinned to the Docs base —
   never widen it to Drive, and never add a general-purpose Drive tool.
+- **The built-in client gets `drive.file`, never `drive`.** `drive` is restricted (CASA
+  audit), so `AUTH_OPTIONS.defaultClientScopes` in `src/tools/auth.ts` stays
+  `documents` + `drive.file`; own clients keep `LOGIN_SCOPES` (`documents` + `drive`). Every
+  Drive call on an EXISTING document goes through `sendOnExistingFile()` in `client.ts`, which
+  turns a 404/403 under a stored drive.file-only login into `DriveFileScopeError` (the
+  own-client hint); calls on files the server creates itself use plain `send()`.
 - **Indexes are positional and stale after any edit** — descriptions must keep steering the
   model to `read_document_text` before `replace_range`/`delete_range`/style calls, and to
   editing from the end of the document backwards.

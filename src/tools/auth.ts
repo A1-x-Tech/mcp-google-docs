@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  A1_DEFAULT_CLIENT,
   registerGoogleAuth,
   TokenProvider,
   unconfiguredPrefix,
@@ -8,12 +9,28 @@ import {
 import { fail } from "./util.js";
 
 /**
- * The scopes an in-chat login requests (the per-task table lives in
- * docs/TOOLS.md). The component always adds the identity scopes on top. `drive` rides along because export, Markdown import and comments run on Drive endpoints and must reach documents this server did not create.
+ * The scopes an in-chat login through the user's OWN OAuth client (env
+ * GOOGLE_DOCS_CLIENT_ID or set_client) requests (the per-task table lives in
+ * docs/TOOLS.md). The component always adds the identity scopes on top.
+ * `drive` rides along because export, Markdown import and comments run on
+ * Drive endpoints and must reach documents this server did not create.
  */
 export const LOGIN_SCOPES = [
   "https://www.googleapis.com/auth/documents",
   "https://www.googleapis.com/auth/drive",
+];
+
+/**
+ * The scopes a login through the built-in A1 client requests. Full `drive` is
+ * a restricted scope (Google demands a CASA audit for it), so the built-in
+ * client never asks for it: `drive.file` covers documents this server created
+ * (create_document from Markdown), and the client turns a Drive 403/404 on any
+ * other document into a hint pointing at the own-client path. Docs API tools
+ * work on every document with `documents` alone.
+ */
+export const DEFAULT_CLIENT_SCOPES = [
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/drive.file",
 ];
 
 /**
@@ -27,6 +44,10 @@ export const AUTH_OPTIONS: GoogleAuthOptions = {
   serverName: "docs",
   envPrefix: "GOOGLE_DOCS",
   scopes: LOGIN_SCOPES,
+  // Built-in A1 OAuth client: login without a Google Cloud project, with the
+  // verified scopes only. Env and set_client clients still win and keep LOGIN_SCOPES.
+  defaultClient: A1_DEFAULT_CLIENT,
+  defaultClientScopes: DEFAULT_CLIENT_SCOPES,
   // Login-tool failures go through the server's own renderer, so telemetry gets their origin.
   fail,
 };

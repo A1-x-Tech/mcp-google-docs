@@ -12,7 +12,7 @@
 It uses the Google Docs API with your Google account. It edits by exact index ranges rather than by guesswork, and makes the limits of the Docs API explicit instead of implying that every document task is possible.
 
 - **27 tools.** Read a document as text, structure or Markdown, edit exact ranges, style characters and paragraphs, manage lists, tables, breaks, images and comment threads, and export to PDF, DOCX and more.
-- **Connects from the conversation.** Say "connect Google Docs": the server walks you through the OAuth client, catches Google's redirect on `127.0.0.1` with PKCE and keeps the tokens itself — no config files, no restart.
+- **Connects from the conversation.** Say "connect Google Docs": the built-in OAuth client is already there — the server gives you a Google consent link, catches Google's redirect on `127.0.0.1` with PKCE and keeps the tokens itself — no config files, no restart.
 - **Edits are surgical.** Changes address exact index ranges, and the server steers the assistant to re-read the document before every edit, because each change shifts the indexes after it.
 - **Markdown both ways.** Create a document from Markdown or export to Markdown, PDF, DOCX and other formats; replacing a whole document with Markdown is a separate, explicitly destructive step.
 - **No hidden Drive surface.** Export, Markdown conversion and comments use Drive endpoints internally, but the server exposes no general-purpose Drive tool.
@@ -56,7 +56,7 @@ Start with a read-only question:
 You need Node.js 20+ and a Google account. Credentials are not required at install time — the server connects from the conversation.
 
 1. Add the server to your AI app.
-2. Say "connect Google Docs": the assistant walks you through [creating the OAuth client and approving access](#getting-access) without editing config files.
+2. Say "connect Google Docs": the assistant gives you a Google sign-in link — [no Google Cloud project or OAuth client to create](#getting-access).
 3. Ask the read-only question above.
 
 <details open>
@@ -64,7 +64,7 @@ You need Node.js 20+ and a Google account. Credentials are not required at insta
 
 <br>
 
-**In the app:** open **Settings → MCP servers**, select **Add server**, choose **STDIO**, enter the command `npx -y @a1-x-tech/mcp-google-docs@latest` and environment variables `GOOGLE_DOCS_CLIENT_ID`, `GOOGLE_DOCS_CLIENT_SECRET`, `GOOGLE_DOCS_REFRESH_TOKEN`, then select **Save** and **Restart**.
+**In the app:** open **Settings → MCP servers**, select **Add server**, choose **STDIO**, enter the command `npx -y @a1-x-tech/mcp-google-docs@latest`, then select **Save** and **Restart**.
 
 **From the command line:**
 
@@ -234,12 +234,22 @@ Google Docs requires OAuth 2.0; an API key is not enough. There are two ways in,
 
 ### Connect from the chat (recommended)
 
-Say "connect Google Docs" and the assistant runs the flow with you:
+Say "connect Google Docs". The server ships with a built-in OAuth client, so there is no Google Cloud project or OAuth client to create:
 
-1. `setup_instructions` prints the checklist: create or select a Google Cloud project, enable **Google Docs API**, configure the consent screen and create a **Desktop app** OAuth client.
-2. Download that client's JSON ("Download JSON") and give the assistant its **path** — `set_client` stores it owner-only. The secret never goes through the conversation.
-3. `start_login` returns a Google consent link. Open it **on this machine** and approve; the code comes back to a one-shot listener on `127.0.0.1` (PKCE), never through the chat.
-4. `finish_login` exchanges the code and saves the tokens to `~/.config/mcp-google-docs/credentials.json` (mode 0600).
+1. `start_login` returns a Google consent link. Open it **on this machine** and approve; the code comes back to a one-shot listener on `127.0.0.1` (PKCE), never through the chat.
+2. `finish_login` exchanges the code and saves the tokens to `~/.config/mcp-google-docs/credentials.json` (mode 0600).
+
+Google may show a **"Google hasn't verified this app"** screen while the app's verification is in progress: choose **Advanced → Go to A1 MCP**. The built-in client only identifies the app to Google — the tokens are issued to and stored on your machine, and A1 never receives them.
+
+The built-in client asks for `documents` and `drive.file`, not full Drive access. Reading and editing work on any document, but export, Markdown import and comments (Drive endpoints) work only on documents this server created, for example with `create_document` from Markdown. On any other document they fail with an error that points to your own OAuth client, which gets full `drive` access.
+
+#### Use your own OAuth client
+
+Bring your own client to export, import Markdown into and comment on documents created elsewhere, to get an API quota of your own (the built-in client's quota is shared by everyone who uses it), or when a Google Workspace admin blocks third-party apps:
+
+1. `setup_instructions` prints the checklist: create or select a Google Cloud project, enable **Google Docs API** and **Google Drive API**, configure the consent screen and create a **Desktop app** OAuth client.
+2. Download that client's JSON ("Download JSON") and give the assistant its **path** — `set_client` stores it owner-only. The secret never goes through the conversation. From then on it takes priority over the built-in client.
+3. Run `start_login` and `finish_login` again: this login requests `documents` and full `drive`.
 
 The tokens are re-read on every call, so the connection works immediately — no restart of the AI app. `auth_status` shows what is connected, `logout` revokes and deletes it.
 
@@ -275,7 +285,7 @@ Every variable is optional — with none of them the server connects [from the c
 | `GOOGLE_DOCS_TIMEOUT_MS` | No | Per-request timeout; default `60000` ms. |
 | `GOOGLE_DOCS_MAX_RETRIES` | No | Temporary-error retries; default `3`. |
 
-\* Provide either the OAuth trio or an access token.
+\* Only for a setup without the in-chat login: provide either the OAuth trio or an access token.
 
 ## Data, limits and background work
 

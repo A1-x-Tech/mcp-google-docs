@@ -36,6 +36,8 @@ Nothing — the tool reads comment data and does not change it.
 
 Comments are Drive data: the OAuth token needs a Drive scope, or every comment call fails with 403 while document reading still works. Author emails are not returned, only display names.
 
+With the built-in Google sign-in (`drive.file` scope) comments are reachable only on documents this server created (`create_document` with `markdown`); on other documents Drive answers 404/403 and the error says to connect your own OAuth client (`setup_instructions` → `set_client` → `start_login`).
+
 Access also depends on token permissions, quotas, and upstream API limits.
 
 ## Related MCP tools

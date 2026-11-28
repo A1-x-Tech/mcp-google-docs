@@ -35,6 +35,8 @@ The ENTIRE document body is replaced. Supported Markdown becomes native Docs for
 
 This is destructive and final — there is no undo through the API. Formatting the Drive Markdown dialect does not support (e.g. footnotes) will not survive the round trip. Never retried automatically after an ambiguous failure; check the document state before re-sending.
 
+With the built-in Google sign-in (`drive.file` scope) the import works only on documents this server created (`create_document` with `markdown`); on other documents Drive answers 404/403 and the error says to connect your own OAuth client (`setup_instructions` → `set_client` → `start_login`). The Docs API editing tools keep working on any document.
+
 Access also depends on token permissions, quotas, and upstream API limits.
 
 ## Related MCP tools

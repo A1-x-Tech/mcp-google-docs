@@ -23,7 +23,61 @@ export interface AccessTokenProvider {
   getAccessToken(forceRefresh?: boolean): Promise<string>;
   /** True when a 401 replay is worth trying (a refresh token exists). */
   canRefresh(): boolean;
+  /**
+   * Where the token comes from and, for a stored login, the scopes Google
+   * granted — no network call. Drives the drive.file hint on Drive 403/404.
+   */
+  status?(): { source?: "env" | "stored"; grantedScopes?: string[] };
 }
+
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+/**
+ * A Drive 403/404 on an existing document under a drive.file-only login (the
+ * built-in client). Keeps the original status, body and message, and appends
+ * the way out — the user's own OAuth client, whose login carries full `drive`.
+ */
+export class DriveFileScopeError extends GoogleDocsError {
+  constructor(cause: GoogleDocsError) {
+    super(cause.status, cause.body);
+    this.name = "DriveFileScopeError";
+    this.message =
+      `${cause.message}\nThe built-in Google sign-in grants Drive access (drive.file) only to files this server created. ` +
+      "If this document was created elsewhere, export, Markdown import and comments on it need your own OAuth client: " +
+      "run setup_instructions, then set_client, then start_login again. " +
+      "The Docs API editing tools (read_document_text, insert_text, replace_range, style_text, ...) keep working on any document.";
+  }
+}
+
+/**
+ * Whether a Drive error is the "this app may not touch that file" answer a
+ * drive.file token gets: 404 notFound, or a 403 that is not a rate/quota limit
+ * (those are also 403 on Drive and have nothing to do with file access).
+ */
+function isDriveFileAccessDenied(err: GoogleDocsError): boolean {
+  if (err.status === 404) return true;
+  if (err.status !== 403) return false;
+  const body = err.body;
+  const envelope = typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  const errors =
+    typeof envelope === "object" && envelope !== null && "errors" in envelope ? envelope.errors : undefined;
+  if (!Array.isArray(errors)) return true;
+  return !errors.some(
+    (e: unknown) =>
+      typeof e === "object" && e !== null && "reason" in e && /limit|quota/i.test(String(e.reason)),
+  );
+}
+
+type SendOptions = {
+  method: HttpMethod;
+  base: string;
+  path: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  jsonBody?: Record<string, unknown>;
+  rawBody?: { contentType: string; data: string };
+  binary?: boolean;
+};
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -561,15 +615,7 @@ export class GoogleDocsClient {
    * anything that escapes to a foreign origin is rejected before the token is
    * attached (SSRF guard). Any other non-2xx throws a {@link GoogleDocsError}.
    */
-  private async send<T = unknown>(opts: {
-    method: HttpMethod;
-    base: string;
-    path: string;
-    query?: Record<string, string | number | boolean | undefined>;
-    jsonBody?: Record<string, unknown>;
-    rawBody?: { contentType: string; data: string };
-    binary?: boolean;
-  }): Promise<T> {
+  private async send<T = unknown>(opts: SendOptions): Promise<T> {
     const url = new URL(opts.path.replace(/^\//, ""), opts.base);
     if (url.origin !== new URL(opts.base).origin) {
       throw new Error(`request path must be a relative API path (resolved to foreign origin ${url.origin})`);
@@ -657,6 +703,35 @@ export class GoogleDocsClient {
         return text as T;
       }
     }
+  }
+
+  /**
+   * `send` for Drive calls on an EXISTING document (export, Markdown import,
+   * comments). A stored built-in-client login carries `drive.file`, which
+   * reaches only files this app created; Drive answers 404/403 on the rest.
+   * Rethrows such an error as {@link DriveFileScopeError} — only for a stored
+   * login with `drive.file` and without `drive`, never for env tokens (their
+   * scopes are unknown) or a full-drive login, where the raw error is the truth.
+   */
+  private async sendOnExistingFile<T = unknown>(opts: SendOptions): Promise<T> {
+    try {
+      return await this.send<T>(opts);
+    } catch (err) {
+      if (err instanceof GoogleDocsError && isDriveFileAccessDenied(err) && this.driveFileOnlyLogin()) {
+        throw new DriveFileScopeError(err);
+      }
+      throw err;
+    }
+  }
+
+  /** True when the token in use is a stored login granted `drive.file` but not `drive`. */
+  private driveFileOnlyLogin(): boolean {
+    // Env credentials win in accessToken(), so the provider's login is not in use.
+    if (this.canRefresh() || this.config.accessToken) return false;
+    const status = this.tokenProvider?.status?.();
+    if (status?.source !== "stored") return false;
+    const granted = status.grantedScopes ?? [];
+    return granted.includes(DRIVE_FILE_SCOPE) && !granted.includes(DRIVE_SCOPE);
   }
 
   /**
@@ -999,7 +1074,7 @@ export class GoogleDocsClient {
 
   /** Exports the document via Drive in the given format; bytes, possibly binary. */
   async exportDocument(p: { documentId: string; format: ExportFormat }): Promise<Uint8Array> {
-    return this.send<Uint8Array>({
+    return this.sendOnExistingFile<Uint8Array>({
       method: "GET",
       base: this.driveBase,
       path: `drive/v3/files/${encodeURIComponent(p.documentId)}/export`,
@@ -1015,7 +1090,7 @@ export class GoogleDocsClient {
    * tabs) is gone afterwards.
    */
   async importMarkdown(p: { documentId: string; markdown: string }): Promise<unknown> {
-    return this.send({
+    return this.sendOnExistingFile({
       method: "PATCH",
       base: this.driveBase,
       path: `upload/drive/v3/files/${encodeURIComponent(p.documentId)}`,
@@ -1033,7 +1108,7 @@ export class GoogleDocsClient {
     pageToken?: string;
     includeDeleted?: boolean;
   }): Promise<unknown> {
-    return this.send({
+    return this.sendOnExistingFile({
       method: "GET",
       base: this.driveBase,
       path: `drive/v3/files/${encodeURIComponent(p.documentId)}/comments`,
@@ -1052,7 +1127,7 @@ export class GoogleDocsClient {
    * comments cannot be created programmatically.
    */
   async createComment(p: { documentId: string; content: string; quotedText?: string }): Promise<unknown> {
-    return this.send({
+    return this.sendOnExistingFile({
       method: "POST",
       base: this.driveBase,
       path: `drive/v3/files/${encodeURIComponent(p.documentId)}/comments`,
@@ -1074,7 +1149,7 @@ export class GoogleDocsClient {
     content?: string;
     action?: "resolve" | "reopen";
   }): Promise<unknown> {
-    return this.send({
+    return this.sendOnExistingFile({
       method: "POST",
       base: this.driveBase,
       path: `drive/v3/files/${encodeURIComponent(p.documentId)}/comments/${encodeURIComponent(p.commentId)}/replies`,
@@ -1085,7 +1160,7 @@ export class GoogleDocsClient {
 
   /** Permanently deletes a comment and its replies. */
   async deleteComment(p: { documentId: string; commentId: string }): Promise<unknown> {
-    return this.send({
+    return this.sendOnExistingFile({
       method: "DELETE",
       base: this.driveBase,
       path: `drive/v3/files/${encodeURIComponent(p.documentId)}/comments/${encodeURIComponent(p.commentId)}`,

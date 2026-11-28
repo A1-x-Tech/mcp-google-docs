@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { GoogleDocsClient } from "../client.js";
 import { TEXT_EXPORT_FORMATS } from "../client.js";
 import type { ExportFormat } from "../types.js";
-import { documentIdSchema, fail, ok, READ_ONLY, tabIdSchema, UPDATE, WRITE } from "./util.js";
+import { BUILT_IN_DRIVE_NOTE, documentIdSchema, fail, ok, READ_ONLY, tabIdSchema, UPDATE, WRITE } from "./util.js";
 
 export function registerDocumentTools(server: McpServer, client: GoogleDocsClient): void {
   server.registerTool(
@@ -121,7 +121,8 @@ export function registerDocumentTools(server: McpServer, client: GoogleDocsClien
       // machine, and readOnlyHint promises the environment stays untouched.
       annotations: WRITE,
       description:
-        "Exports the document via Drive. Text formats (markdown, txt, html) are returned inline as the tool result — format=markdown is the way to read a doc as Markdown for a round trip with import_markdown. Binary formats (pdf, docx, odt, rtf, epub) require output_path and are written to that local file (the result reports saved_to and bytes); output_path also works for text formats. output_path must be absolute, and an existing file is never overwritten unless overwrite=true. Exports are capped at 10 MB by the Drive API; comments and suggestions are not part of any export. Nothing in Google Docs changes; the only side effect is the local file when output_path is set.",
+        "Exports the document via Drive. Text formats (markdown, txt, html) are returned inline as the tool result — format=markdown is the way to read a doc as Markdown for a round trip with import_markdown. Binary formats (pdf, docx, odt, rtf, epub) require output_path and are written to that local file (the result reports saved_to and bytes); output_path also works for text formats. output_path must be absolute, and an existing file is never overwritten unless overwrite=true. Exports are capped at 10 MB by the Drive API; comments and suggestions are not part of any export. Nothing in Google Docs changes; the only side effect is the local file when output_path is set. " +
+        BUILT_IN_DRIVE_NOTE,
       inputSchema: {
         document_id: documentIdSchema(),
         format: z
@@ -186,7 +187,8 @@ export function registerDocumentTools(server: McpServer, client: GoogleDocsClien
       title: "Replace document with Markdown",
       annotations: UPDATE,
       description:
-        "REPLACES the ENTIRE document content with the given Markdown via Drive conversion — the Markdown round-trip writer paired with export_document format=markdown. Supported Markdown (headings, bold/italic/strikethrough, links, ordered/unordered lists, tables, code blocks, images by URL) becomes native Docs formatting. Everything not expressed in the Markdown is LOST: existing text, comment anchors (comments survive but detach), positioned objects, headers/footers and extra tabs. For surgical edits use replace_range/style tools instead. Returns the Drive file resource (id, name, modifiedTime).",
+        "REPLACES the ENTIRE document content with the given Markdown via Drive conversion — the Markdown round-trip writer paired with export_document format=markdown. Supported Markdown (headings, bold/italic/strikethrough, links, ordered/unordered lists, tables, code blocks, images by URL) becomes native Docs formatting. Everything not expressed in the Markdown is LOST: existing text, comment anchors (comments survive but detach), positioned objects, headers/footers and extra tabs. For surgical edits use replace_range/style tools instead. Returns the Drive file resource (id, name, modifiedTime). " +
+        BUILT_IN_DRIVE_NOTE,
       inputSchema: {
         document_id: documentIdSchema(),
         markdown: z.string().min(1).describe("The full new document content as Markdown."),

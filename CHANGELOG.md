@@ -5,18 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [Unreleased]
+
+### Added
+
+- Built-in OAuth client: connecting no longer needs a Google Cloud project. `start_login`
+  returns a Google sign-in link right away and `finish_login` completes it. Until Google
+  verifies the app, the consent flow shows a "Google hasn't verified this app" screen.
+  Your own client still works and takes priority: environment variables first, then
+  `set_client` (`@a1-x-tech/mcp-google-auth` 0.1.5).
 
 ### Changed
 
-- `export_document` is no longer annotated read-only (`readOnlyHint` is now
-  `false`): with `output_path` it creates a file on the local machine, and the
-  read-only hint must hold for every mode of a tool. The path must be absolute,
-  and an existing file is refused with a clear error unless the new
-  `overwrite=true` argument is passed (previously the file was silently
-  replaced). Google Docs data is still never modified.
-
-## [Unreleased]
+- A login through the built-in client requests `documents` + `drive.file` instead of full
+  `drive` (a restricted scope). Docs API tools work on any document, but `export_document`,
+  `import_markdown`, `list_comments` and `manage_comment` reach only documents this server
+  created; on any other document their Drive 404/403 now carries a hint to connect your own
+  OAuth client (`setup_instructions` → `set_client` → `start_login`). A login through your
+  own client keeps requesting `documents` + `drive`.
 
 ## [1.1.2] — 2026-11-05
 

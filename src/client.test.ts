@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   buildParagraphStyle,
   buildTextStyle,
+  DRIVE_FILE_SCOPE,
+  DRIVE_SCOPE,
+  DriveFileScopeError,
   extractBlocks,
   extractDocumentText,
   extractTabTree,
@@ -11,7 +14,7 @@ import {
   mapBulletPreset,
 } from "./client.js";
 import { CredentialsError, MISSING_CREDENTIALS_MESSAGE } from "./config.js";
-import type { GoogleDocsConfig } from "./types.js";
+import { GoogleDocsError, type GoogleDocsConfig } from "./types.js";
 
 const BASE = "https://docs.googleapis.com";
 const DRIVE = "https://www.googleapis.com";
@@ -606,6 +609,116 @@ test("deleteFile targets the Drive file (smoke cleanup only)", async () => {
     await new GoogleDocsClient(staticConfig()).deleteFile("d1");
     assert.equal(mock.calls[0].method, "DELETE");
     assert.equal(new URL(mock.calls[0].url).pathname, "/drive/v3/files/d1");
+  } finally {
+    mock.restore();
+  }
+});
+
+// ---- drive.file hint (built-in client login) ----
+
+const DOCS_SCOPE = "https://www.googleapis.com/auth/documents";
+
+/** A client with no env credentials, fed by a fake TokenProvider with the given status. */
+function providerClient(
+  status: { source?: "env" | "stored"; grantedScopes?: string[] },
+  extra: Partial<GoogleDocsConfig> = {},
+): GoogleDocsClient {
+  return new GoogleDocsClient(
+    { apiBase: BASE, driveApiBase: DRIVE, maxRetries: 0, retryBaseMs: 0, ...extra },
+    { getAccessToken: async () => "STORED", canRefresh: () => false, status: () => status },
+  );
+}
+
+const DRIVE_FILE_ONLY = { source: "stored" as const, grantedScopes: [DOCS_SCOPE, DRIVE_FILE_SCOPE] };
+
+const driveError = (status: number, reason: string, message: string) =>
+  new Response(JSON.stringify({ error: { code: status, message, errors: [{ reason, message }] } }), { status });
+
+/** Every Drive method that acts on an existing document. */
+const EXISTING_FILE_CALLS: [string, (c: GoogleDocsClient) => Promise<unknown>][] = [
+  ["exportDocument", (c) => c.exportDocument({ documentId: "d1", format: "markdown" })],
+  ["importMarkdown", (c) => c.importMarkdown({ documentId: "d1", markdown: "# x" })],
+  ["listComments", (c) => c.listComments({ documentId: "d1" })],
+  ["createComment", (c) => c.createComment({ documentId: "d1", content: "hi" })],
+  ["replyComment", (c) => c.replyComment({ documentId: "d1", commentId: "c1", content: "ok" })],
+  ["deleteComment", (c) => c.deleteComment({ documentId: "d1", commentId: "c1" })],
+];
+
+test("drive.file-only stored login: Drive 404 on an existing document carries the own-client hint", async () => {
+  const mock = mockFetch(() => driveError(404, "notFound", "File not found: d1."));
+  try {
+    for (const [name, call] of EXISTING_FILE_CALLS) {
+      await assert.rejects(
+        () => call(providerClient(DRIVE_FILE_ONLY)),
+        (err: unknown) => {
+          assert.ok(err instanceof DriveFileScopeError, `${name}: must be a DriveFileScopeError`);
+          assert.ok(err instanceof GoogleDocsError, `${name}: still a GoogleDocsError`);
+          assert.equal(err.status, 404, `${name}: keeps the HTTP status`);
+          assert.match(err.message, /^HTTP 404: File not found: d1\./, `${name}: keeps the original message`);
+          assert.match(err.message, /only to files this server created/);
+          assert.match(err.message, /setup_instructions, then set_client, then start_login/);
+          assert.match(err.message, /keep working on any document/);
+          return true;
+        },
+      );
+    }
+  } finally {
+    mock.restore();
+  }
+});
+
+test("drive.file-only stored login: a 403 access denial is hinted, a 403 rate limit is not", async () => {
+  const mock = mockFetch((_url, _init, n) =>
+    n === 1
+      ? driveError(403, "appNotAuthorizedToFile", "The user has not granted the app access to the file.")
+      : driveError(403, "userRateLimitExceeded", "User rate limit exceeded."),
+  );
+  try {
+    const client = providerClient(DRIVE_FILE_ONLY);
+    await assert.rejects(
+      () => client.listComments({ documentId: "d1" }),
+      (err: unknown) => err instanceof DriveFileScopeError && /^HTTP 403: .*not granted the app/.test(err.message),
+    );
+    await assert.rejects(
+      () => client.listComments({ documentId: "d1" }),
+      (err: unknown) =>
+        err instanceof GoogleDocsError && !(err instanceof DriveFileScopeError) && !/set_client/.test(err.message),
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("no hint for a full-drive login, an env token or a file the server creates itself", async () => {
+  const mock = mockFetch(() => driveError(404, "notFound", "File not found: d1."));
+  const noHint = (err: unknown) =>
+    err instanceof GoogleDocsError && !(err instanceof DriveFileScopeError) && !/set_client/.test(err.message);
+  try {
+    // Stored login through an own client: full drive, the raw 404 is the truth.
+    const fullDrive = providerClient({ source: "stored", grantedScopes: [DOCS_SCOPE, DRIVE_SCOPE, DRIVE_FILE_SCOPE] });
+    await assert.rejects(() => fullDrive.exportDocument({ documentId: "d1", format: "markdown" }), noHint);
+    // The provider resolves an env token: its scopes are unknown.
+    const envProvider = providerClient({ source: "env" });
+    await assert.rejects(() => envProvider.exportDocument({ documentId: "d1", format: "markdown" }), noHint);
+    // A static GOOGLE_DOCS_ACCESS_TOKEN in the config wins over a stored drive.file login.
+    const envConfig = providerClient(DRIVE_FILE_ONLY, { accessToken: "STATIC" });
+    await assert.rejects(() => envConfig.exportDocument({ documentId: "d1", format: "markdown" }), noHint);
+    // Creating a file is not an existing-file call: no hint even under drive.file.
+    await assert.rejects(
+      () => providerClient(DRIVE_FILE_ONLY).createDocumentFromMarkdown({ title: "t", markdown: "# x" }),
+      noHint,
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("drive.file-only stored login: a successful call on a file the server created is unchanged", async () => {
+  const mock = mockFetch(() => new Response("# md", { status: 200 }));
+  try {
+    const bytes = await providerClient(DRIVE_FILE_ONLY).exportDocument({ documentId: "d1", format: "markdown" });
+    assert.equal(new TextDecoder().decode(bytes), "# md");
+    assert.equal(mock.calls[0].auth, "Bearer STORED");
   } finally {
     mock.restore();
   }

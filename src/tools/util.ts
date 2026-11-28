@@ -38,6 +38,13 @@ export const segmentIdSchema = () =>
 export const hexColorSchema = () =>
   z.string().regex(/^#?[0-9a-fA-F]{6}$/, 'Must be a 6-digit hex color like "#1a73e8"');
 
+/**
+ * Appended to the descriptions of the Drive-backed tools that act on an
+ * existing document: the built-in client's login carries only `drive.file`.
+ */
+export const BUILT_IN_DRIVE_NOTE =
+  "With the built-in Google sign-in (drive.file scope) this works only on documents this server created (create_document with markdown); on other documents it fails with a hint — they need the user's own OAuth client (setup_instructions → set_client → start_login). Docs API editing tools work on any document either way.";
+
 /** Wraps a value as a compact-JSON tool result (compact: the consumer is an LLM). */
 export function ok(data: unknown): CallToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
