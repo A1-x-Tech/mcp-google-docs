@@ -239,7 +239,7 @@ Say "connect Google Docs". The server ships with a built-in OAuth client, so the
 1. `start_login` returns a Google consent link. Open it **on this machine** and approve; the code comes back to a one-shot listener on `127.0.0.1` (PKCE), never through the chat.
 2. `finish_login` exchanges the code and saves the tokens to `~/.config/mcp-google-docs/credentials.json` (mode 0600).
 
-Google may show a **"Google hasn't verified this app"** screen while the app's verification is in progress: choose **Advanced → Go to A1 MCP**. The built-in client only identifies the app to Google — the tokens are issued to and stored on your machine, and A1 never receives them.
+Google has approved verification of the A1 MCP app for the scopes this server requests. The built-in client only identifies the app to Google — the tokens are issued to and stored on your machine, and A1 never receives them.
 
 The built-in client asks for `documents` and `drive.file`, not full Drive access. Reading and editing work on any document, but export, Markdown import and comments (Drive endpoints) work only on documents this server created, for example with `create_document` from Markdown. On any other document they fail with an error that points to your own OAuth client, which gets full `drive` access.
 
