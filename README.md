@@ -249,7 +249,7 @@ Bring your own client to export, import Markdown into and comment on documents c
 2. Download that client's JSON ("Download JSON") and give the assistant its **path** — `set_client` stores it owner-only. The secret never goes through the conversation. From then on it takes priority over the built-in client.
 3. Run `start_login` and `finish_login` again: this login requests `documents` and full `drive`.
 
-The tokens are re-read on every call, so the connection works immediately — no restart of the AI app. `auth_status` shows what is connected, `logout` revokes and deletes it.
+The tokens are re-read on every call, so the connection works immediately — no restart of the AI app. `auth_status` shows what is connected, `logout` deletes it locally.
 
 ### Environment variables (CI, unattended installs)
 
